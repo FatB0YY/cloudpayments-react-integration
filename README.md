@@ -1,62 +1,52 @@
-# cloudpayments-react-integration
+**English** | [Русский](./README.ru.md)
 
-Этот репозиторий содержит пример интеграции платежного конструктора CloudPayments с кастомными инпутами для карт в React приложении.
+# CloudPayments PaymentBlocks + Next.js
 
-# CloudPayments PaymentBlocks + Next.js (Demo)
+A working example of embedding a third-party payment widget into a Next.js application: script loading, widget lifecycle, SSR guards and failure handling.
 
-Демо-проект с интеграцией конструктора банковской карты через виджет **PaymentBlocks** от CloudPayments в приложении на Next.js (App Router, `use client`).
+The provider here is [CloudPayments](https://cloudpayments.ru), a payment gateway widely used in Russia and the CIS, and its **PaymentBlocks** widget, which renders custom bank card inputs. The specific provider matters less than the pattern — the same problems appear with Stripe Elements, Adyen Components or any other hosted payment form: a script you do not control, a widget with its own lifecycle, and a server that has no `window`.
 
-Репозиторий показывает:
+## What it demonstrates
 
-- подключение `paymentblocks.js` через `next/script`
-- типизацию `initParams` на TypeScript
-- безопасный mount / unmount виджета
-- обработку событий `success`, `fail`, `destroy`
-- отображение ошибок загрузки скрипта (AdBlock, CSP и т.д.)
-- передачу данных для онлайн-чека (54-ФЗ)
+- Loading `paymentblocks.js` through `next/script`
+- Typing `initParams` in TypeScript
+- Safe mount and unmount of the widget
+- Handling the `success`, `fail` and `destroy` events
+- Surfacing script load failures — ad blockers, CSP and similar
+- Passing data for a fiscal receipt
 
-## Быстрый старт
+## Quick start
 
-```bash
-npm install
-npm run dev
-```
+    npm install
+    npm run dev
 
-Откройте:
+Then open `http://localhost:3000`.
 
-```
-http://localhost:3000
-```
+## Stack
 
-## Что используется
+Next.js (App Router), React, TypeScript, the CloudPayments widget at `https://widget.cloudpayments.ru/bundles/paymentblocks.js`, and its `window.cp.PaymentBlocks` API.
 
-- Next.js (App Router)
-- React
-- TypeScript
-- Виджет `https://widget.cloudpayments.ru/bundles/paymentblocks.js`
-- API: `window.cp.PaymentBlocks`
+## Walkthrough
 
-## Архитектура
+### 1. Payment parameters
 
-### 1. Инициализация параметров оплаты
-
-Создаётся объект `TCloudPaymentsPaymentBlocksInitParams`:
+A `TCloudPaymentsPaymentBlocksInitParams` object describes the payment:
 
 ```ts
 const initParams: TCloudPaymentsPaymentBlocksInitParams = {
   publicTerminalId: "...",
   publicId: "...",
   paymentSchema: "Single",
-  description: "Оплата заказа...",
+  description: "Order payment...",
   amount: 100,
   currency: "RUB",
   ...
 }
 ```
 
-В демо используются тестовые ключи.
+The demo uses test keys.
 
-### 2. Подключение скрипта
+### 2. Loading the script
 
 ```tsx
 <Script
@@ -65,29 +55,24 @@ const initParams: TCloudPaymentsPaymentBlocksInitParams = {
 />
 ```
 
-Используются состояния:
+Two pieces of state track the load: `isLoadingScript` and `isErrorScript`. If the script is blocked — by an ad blocker or a Content Security Policy — an `ErrorView` is rendered instead of a silently empty form.
 
-- `isLoadingScript`
-- `isErrorScript`
-
-Если скрипт блокируется (AdBlock / CSP), показывается `ErrorView`.
-
-### 3. Монтирование PaymentBlocks
+### 3. Mounting PaymentBlocks
 
 ```ts
 const blocksApp = new cp.PaymentBlocks(initParams, options);
 blocksApp.mount(mountEl);
 ```
 
-Перед повторным mount вызывается:
+Before mounting again, the previous instance is torn down:
 
 ```ts
 blocksAppRef.current?.unmount?.();
 ```
 
-Это предотвращает утечки и дублирование формы.
+This prevents leaks and duplicated forms.
 
-### 4. Подписка на события
+### 4. Subscribing to events
 
 ```ts
 blocksApp.on("success", handler);
@@ -95,33 +80,27 @@ blocksApp.on("fail", handler);
 blocksApp.on("destroy", handler);
 ```
 
-- `success` — успешная оплата
-- `fail` — ошибка оплаты
-- `destroy` — уничтожение виджета
+- `success` — payment completed
+- `fail` — payment failed
+- `destroy` — widget torn down
 
-## Тестовая карта
+## Test card
 
-Для тестирования используйте:
+    5555 5555 5555 4444
+    Expiry: 11/11
+    CVV: 111
 
-```
-5555 5555 5555 4444
-Дата: 11/11
-CVV: 111
-```
+CloudPayments test credentials.
 
-Тестовые данные CloudPayments.
+## Fiscal receipts
 
-## Поддержка онлайн-чека (54-ФЗ)
-
-В `initParams.data.cloudpayments.CustomerReceipt` передаются:
+Russian law (54-FZ) requires online payments to generate a fiscal receipt for the customer. The receipt data is passed through `initParams.data.cloudpayments.CustomerReceipt`:
 
 - `Items`
 - `TaxationSystem`
 - `Amounts`
 - `Email`
 - `IsInternetPayment`
-
-Пример:
 
 ```ts
 data: {
@@ -137,25 +116,21 @@ data: {
 }
 ```
 
-## SSR и Next.js
+## SSR and Next.js
 
-Так как `window.cp` существует только в браузере:
-
-```ts
-if (typeof window === "undefined") return;
-```
-
-Компонент помечен:
+`window.cp` only exists in the browser, so the component is marked as a client component and guards against server execution:
 
 ```ts
 "use client";
+
+if (typeof window === "undefined") return;
 ```
 
-Без этого виджет работать не будет.
+Without this the widget will not work.
 
-## Важные моменты
+## Things worth getting right
 
-### Всегда очищайте виджет
+### Always clean the widget up
 
 ```ts
 return () => {
@@ -163,21 +138,19 @@ return () => {
 };
 ```
 
-Иначе возможны:
+Skipping this leads to duplicated iframes, memory leaks and repeated event subscriptions.
 
-- дублирование iframe
-- memory leak
-- повторные подписки на события
-
-### Проверяйте наличие `window.cp`
+### Check that `window.cp` exists
 
 ```ts
 if (!window.cp?.PaymentBlocks) return;
 ```
 
-### Обрабатывайте ошибку загрузки скрипта
+The script may be present in the document but not yet evaluated.
 
-Пользователи часто блокируют `widget.cloudpayments.ru`.
+### Handle script load failure
+
+Users frequently block `widget.cloudpayments.ru`. A payment form that renders nothing and says nothing is worse than an explicit error.
 
 ## Single vs Dual
 
@@ -185,16 +158,16 @@ if (!window.cp?.PaymentBlocks) return;
 paymentSchema: "Single" | "Dual";
 ```
 
-- `Single` — одностадийный платёж (сразу списание)
-- `Dual` — двухстадийный (блокировка → подтверждение)
+- `Single` — one-stage payment, charged immediately
+- `Dual` — two-stage: authorise, then capture
 
-## Локализация
+## Localisation
 
 ```ts
 language: "ru-RU";
 ```
 
-## Структура демо
+## Project structure
 
 ```
 /app
@@ -205,3 +178,11 @@ language: "ru-RU";
   types.ts
   mocks.ts
 ```
+
+## License
+
+MIT.
+
+## Author
+
+Rodion Ramazanov — [GitHub](https://github.com/FatB0YY) · [Telegram](https://t.me/iamrodionn)
